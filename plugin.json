@@ -1,0 +1,18 @@
+{
+  "name": "skill-doctor",
+  "displayName": "Skill Doctor",
+  "version": "1.0.0",
+  "description": "Diagnose conflicting AI agent rules, skill trigger collisions, context token bloat, duplicate names, broken local references, and security hazards across Antigravity, Claude Code, Cursor, and Codex.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Skill Doctor and run a full health diagnosis on my installed skills and rules",
+    "Check my workspace and global agent rules for conflicting directives and duplicate skill names",
+    "Analyze my always-on system prompt token budget and show my heaviest SKILL.md files"
+  ],
+  "author": {
+    "name": "Oğuzhan Yıldırım",
+    "url": "https://github.com/oguzhan-yildirim"
+  },
+  "homepage": "https://github.com/oguzhan-yildirim/skill-doctor",
+  "repository": "https://github.com/oguzhan-yildirim/skill-doctor.git"
+}
