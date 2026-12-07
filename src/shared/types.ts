@@ -15,12 +15,13 @@ export type DiagnosticCategory =
   | "trigger-collision"
   | "duplicate-name"
   | "context-bloat"
+  | "dormant-skill"
   | "broken-reference"
   | "security";
 
 export type HealthGrade = "A" | "B" | "C" | "D" | "F";
 
-export type DashboardTab = "diagnostics" | "collisions" | "budget" | "files";
+export type DashboardTab = "diagnostics" | "collisions" | "budget" | "usage" | "files";
 
 export interface ScannedFileSummary {
   id: string;
@@ -128,6 +129,32 @@ export interface TokenBudgetSummary {
   bySource: Record<AgentSource, SourceBudgetBreakdown>;
 }
 
+export interface SkillUsageEntry {
+  id: string;
+  name: string;
+  source: AgentSource;
+  sourceLabel: string;
+  displayPath: string;
+  filePath: string;
+  alwaysOnTokens: number;
+  invocations: number;
+  lastUsedAt: string | null;
+  dormant: boolean;
+}
+
+export interface SkillUsageSummary {
+  sessionsScanned: number;
+  sessionsByAgent: {
+    antigravity: number;
+    claude: number;
+    codex: number;
+  };
+  activeSkillCount: number;
+  dormantSkillCount: number;
+  dormantAlwaysOnTokens: number;
+  entries: SkillUsageEntry[];
+}
+
 export interface DiagnosisSummaryCounts {
   totalFiles: number;
   totalSkills: number;
@@ -139,6 +166,7 @@ export interface DiagnosisSummaryCounts {
   triggerCollisions: number;
   duplicateNames: number;
   bloatIssues: number;
+  dormantSkills: number;
   brokenReferences: number;
   securityIssues: number;
 }
@@ -151,6 +179,7 @@ export interface DiagnosisReport {
   grade: HealthGrade;
   summary: DiagnosisSummaryCounts;
   tokenBudget: TokenBudgetSummary;
+  usageSummary: SkillUsageSummary;
   diagnostics: DiagnosticIssue[];
   collisions: TriggerCollisionPair[];
   files: ScannedFileSummary[];

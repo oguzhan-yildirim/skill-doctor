@@ -51,13 +51,14 @@ function parseCliFlags(argv: string[]): {
 function printHelp(): void {
   console.log(
     `
-skill-doctor v1.0.0 — Diagnose AI agent skills, rule conflicts & token budgets
+skill-doctor v1.1.0 — Diagnose AI agent skills, rule conflicts, unused skills & token budgets
 
 Usage:
   skill-doctor                              Start MCP stdio server (for Antigravity, Claude Code, Cursor, Codex)
-  skill-doctor check [workspaceDir]         Run full 6-check health diagnosis & score (A–F)
+  skill-doctor check [workspaceDir]         Run full 7-check health diagnosis & score (A–F)
   skill-doctor conflicts [workspaceDir]     Detect directive contradictions, duplicates & trigger collisions
   skill-doctor budget [workspaceDir]        Analyze always-on & on-demand system prompt token budget
+  skill-doctor unused [workspaceDir]        Find dormant/unused skills wasting always-on tokens across sessions
 
 Options:
   --json               Output machine-readable JSON (for CLI subcommands)
@@ -202,6 +203,39 @@ function printBudgetCli(report: DiagnosisReport): void {
   console.log("");
 }
 
+function printUnusedCli(report: DiagnosisReport): void {
+  const u = report.usageSummary;
+  console.log(`\nSkill Doctor — Cross-Agent Skill Usage & Dormant Audit`);
+  console.log(
+    `Sessions Scanned: ${u.sessionsScanned} (Antigravity: ${u.sessionsByAgent.antigravity}, Claude: ${u.sessionsByAgent.claude}, Codex: ${u.sessionsByAgent.codex})`
+  );
+  console.log(
+    `Active Skills: ${u.activeSkillCount}  |  Unused / Dormant: ${u.dormantSkillCount} (~${u.dormantAlwaysOnTokens.toLocaleString()} recoverable tokens/turn)\n`
+  );
+
+  if (u.sessionsScanned === 0) {
+    console.log("No local Antigravity, Claude Code, or Codex session transcripts found yet.\n");
+    return;
+  }
+
+  const dormant = u.entries.filter((e) => e.dormant);
+  if (dormant.length === 0) {
+    console.log("✓ Every installed skill was invoked at least once across recent sessions.\n");
+    return;
+  }
+
+  console.log("Unused / Dormant Skills (0 invocations, heaviest always-on first):");
+  for (const item of dormant.slice(0, 20)) {
+    console.log(
+      `  • ~${String(item.alwaysOnTokens).padStart(4)} tok/turn  ${item.name.padEnd(28)} [${item.sourceLabel}] ${item.displayPath}`
+    );
+  }
+  if (dormant.length > 20) {
+    console.log(`  …and ${dormant.length - 20} more unused skill(s).`);
+  }
+  console.log("");
+}
+
 function runCli(
   command: string,
   positionals: string[],
@@ -250,6 +284,14 @@ function runCli(
       }
       return;
     }
+    case "unused": {
+      if (asJson) {
+        console.log(JSON.stringify(report.usageSummary, null, 2));
+      } else {
+        printUnusedCli(report);
+      }
+      return;
+    }
     default:
       console.error(`Unknown command: ${command}`);
       printHelp();
@@ -265,7 +307,7 @@ async function main(): Promise<void> {
     return;
   }
   if (flags.version) {
-    console.log("1.0.0");
+    console.log("1.1.0");
     return;
   }
 

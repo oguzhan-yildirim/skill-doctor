@@ -36,6 +36,7 @@ const CATEGORY_LABELS: Record<DiagnosticCategory, string> = {
   "duplicate-name": "Duplicate Names",
   "broken-reference": "Broken Refs",
   "context-bloat": "Context Bloat",
+  "dormant-skill": "Unused Skills",
   security: "Security Hygiene",
 };
 
@@ -99,6 +100,9 @@ export const AppView: React.FC = () => {
   // Token budget mode
   const [budgetMode, setBudgetMode] = useState<"always-on" | "body">("always-on");
 
+  // Usage tab filter
+  const [usageFilter, setUsageFilter] = useState<"dormant" | "active" | "all">("dormant");
+
   // All Files filters
   const [fileQuery, setFileQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<AgentSource | "all">("all");
@@ -126,7 +130,7 @@ export const AppView: React.FC = () => {
   }, []);
 
   const { app, isConnected, error: connectError } = useApp({
-    appInfo: { name: "Skill Doctor", version: "1.0.0" },
+    appInfo: { name: "Skill Doctor", version: "1.1.0" },
     capabilities: {},
     onAppCreated: (createdApp) => {
       createdApp.ontoolinput = (params) => {
@@ -438,6 +442,20 @@ export const AppView: React.FC = () => {
           Token Budget
           <span className="sd-tab-count">
             {report ? `${Math.round(report.tokenBudget.alwaysOnTokens / 100) / 10}k` : "—"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "usage"}
+          className={`sd-tab ${activeTab === "usage" ? "active" : ""}`}
+          onClick={() => setActiveTab("usage")}
+        >
+          <Activity size={14} />
+          Unused &amp; Usage
+          <span className="sd-tab-count">
+            {report ? report.usageSummary.dormantSkillCount : 0}
           </span>
         </button>
 
@@ -852,7 +870,155 @@ export const AppView: React.FC = () => {
           </>
         )}
 
-        {/* TAB 4: ALL FILES */}
+        {/* TAB 4: UNUSED & USAGE */}
+        {report && activeTab === "usage" && (
+          <>
+            <section className="sd-source-grid">
+              <div className="sd-source-tile">
+                <strong style={{ fontSize: 12 }}>Sessions Scanned</strong>
+                <span style={{ fontFamily: "var(--sd-mono)", fontSize: 18, fontWeight: 700 }}>
+                  {report.usageSummary.sessionsScanned}
+                </span>
+                <span style={{ fontSize: 11, color: "var(--sd-text-muted)" }}>
+                  Agy {report.usageSummary.sessionsByAgent.antigravity} · Claude{" "}
+                  {report.usageSummary.sessionsByAgent.claude} · Codex{" "}
+                  {report.usageSummary.sessionsByAgent.codex}
+                </span>
+              </div>
+              <div className="sd-source-tile">
+                <strong style={{ fontSize: 12 }}>Active Skills</strong>
+                <span
+                  style={{
+                    fontFamily: "var(--sd-mono)",
+                    fontSize: 18,
+                    fontWeight: 700,
+                    color: "var(--sd-ok-text)",
+                  }}
+                >
+                  {report.usageSummary.activeSkillCount}
+                </span>
+                <span style={{ fontSize: 11, color: "var(--sd-text-muted)" }}>
+                  Invoked in recent sessions
+                </span>
+              </div>
+              <div className="sd-source-tile">
+                <strong style={{ fontSize: 12 }}>Unused / Dormant</strong>
+                <span
+                  style={{
+                    fontFamily: "var(--sd-mono)",
+                    fontSize: 18,
+                    fontWeight: 700,
+                    color: "var(--sd-warn-text)",
+                  }}
+                >
+                  {report.usageSummary.dormantSkillCount}
+                </span>
+                <span style={{ fontSize: 11, color: "var(--sd-text-muted)" }}>
+                  0 invocations across scanned logs
+                </span>
+              </div>
+              <div className="sd-source-tile">
+                <strong style={{ fontSize: 12 }}>Recoverable Tokens/Turn</strong>
+                <span
+                  style={{
+                    fontFamily: "var(--sd-mono)",
+                    fontSize: 18,
+                    fontWeight: 700,
+                    color: "var(--sd-accent-text)",
+                  }}
+                >
+                  ~{report.usageSummary.dormantAlwaysOnTokens.toLocaleString()}
+                </span>
+                <span style={{ fontSize: 11, color: "var(--sd-text-muted)" }}>
+                  Always-on trigger tokens from unused skills
+                </span>
+              </div>
+            </section>
+
+            <div className="sd-filter-bar">
+              <div className="sd-pill-group">
+                <button
+                  type="button"
+                  className={`sd-pill ${usageFilter === "dormant" ? "active" : ""}`}
+                  onClick={() => setUsageFilter("dormant")}
+                >
+                  Unused Only ({report.usageSummary.dormantSkillCount})
+                </button>
+                <button
+                  type="button"
+                  className={`sd-pill ${usageFilter === "active" ? "active" : ""}`}
+                  onClick={() => setUsageFilter("active")}
+                >
+                  Active ({report.usageSummary.activeSkillCount})
+                </button>
+                <button
+                  type="button"
+                  className={`sd-pill ${usageFilter === "all" ? "active" : ""}`}
+                  onClick={() => setUsageFilter("all")}
+                >
+                  All Skills ({report.usageSummary.entries.length})
+                </button>
+              </div>
+            </div>
+
+            {report.usageSummary.sessionsScanned === 0 ? (
+              <div className="sd-empty">
+                <Activity size={26} color="var(--sd-text-muted)" />
+                <h3>No local session transcripts found</h3>
+                <p>
+                  Usage analysis scans local Antigravity, Claude Code, and Codex JSONL logs to
+                  identify unused skills wasting context tokens.
+                </p>
+              </div>
+            ) : (
+              <div className="sd-bar-list">
+                {report.usageSummary.entries
+                  .filter((e) =>
+                    usageFilter === "dormant"
+                      ? e.dormant
+                      : usageFilter === "active"
+                        ? e.invocations > 0
+                        : true
+                  )
+                  .map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className="sd-bar-item"
+                      onClick={() => void openFileInspector(entry.filePath)}
+                    >
+                      <div className="sd-bar-top">
+                        <span className="sd-bar-name">
+                          <span
+                            className={`sd-badge ${
+                              entry.dormant ? "sd-badge-warning" : "sd-badge-neutral"
+                            }`}
+                          >
+                            {entry.dormant ? "UNUSED · 0×" : `USED · ${entry.invocations}×`}
+                          </span>
+                          {entry.name}
+                        </span>
+                        <span className="sd-bar-tokens">
+                          ~{entry.alwaysOnTokens.toLocaleString()} tok/turn
+                        </span>
+                      </div>
+                      <div className="sd-bar-sub">
+                        <span>{entry.displayPath}</span>
+                        <span>
+                          {entry.sourceLabel}
+                          {entry.lastUsedAt
+                            ? ` · last used ${entry.lastUsedAt.slice(0, 10)}`
+                            : " · never invoked"}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* TAB 5: ALL FILES */}
         {report && activeTab === "files" && (
           <>
             <div className="sd-filter-bar">

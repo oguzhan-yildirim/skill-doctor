@@ -10,6 +10,7 @@ import type {
   HealthGrade,
   LocalReferenceCheck,
   Severity,
+  SkillUsageSummary,
   SourceBudgetBreakdown,
   TokenBudgetEntry,
   TokenBudgetSummary,
@@ -22,6 +23,7 @@ import {
   type ScannedFileInternal,
   type ScanOptions,
 } from "./scanner.js";
+import { analyzeSkillUsage } from "./usage.js";
 
 /**
  * Replaces lines inside fenced code blocks (``` or ~~~) with empty strings while
@@ -1092,6 +1094,7 @@ function computeHealthScore(diagnostics: DiagnosticIssue[]): {
     "broken-reference": 0,
     "trigger-collision": 0,
     "context-bloat": 0,
+    "dormant-skill": 0,
   };
 
   const caps: Record<DiagnosticCategory, number> = {
@@ -1101,6 +1104,7 @@ function computeHealthScore(diagnostics: DiagnosticIssue[]): {
     "broken-reference": 20,
     "trigger-collision": 18,
     "context-bloat": 15,
+    "dormant-skill": 8,
   };
 
   for (const d of diagnostics) {
@@ -1124,6 +1128,9 @@ function computeHealthScore(diagnostics: DiagnosticIssue[]): {
       case "context-bloat":
         penalties["context-bloat"] += d.severity === "error" ? 6 : 3;
         break;
+      case "dormant-skill":
+        penalties["dormant-skill"] += 4;
+        break;
     }
   }
 
@@ -1142,19 +1149,73 @@ function computeHealthScore(diagnostics: DiagnosticIssue[]): {
   return { score, grade };
 }
 
+function detectDormantSkills(usage: SkillUsageSummary): DiagnosticIssue[] {
+  if (usage.sessionsScanned === 0 || usage.dormantSkillCount === 0) return [];
+  const dormant = usage.entries.filter((e) => e.dormant);
+  const sev: Severity = usage.dormantAlwaysOnTokens >= 800 ? "warning" : "info";
+
+  return [
+    {
+      id: "dormant:unused-skills",
+      category: "dormant-skill",
+      severity: sev,
+      title: `${usage.dormantSkillCount} unused skill(s) consuming ~${usage.dormantAlwaysOnTokens.toLocaleString()} always-on tokens/turn`,
+      message: `Across ${usage.sessionsScanned} recent local session(s) (Antigravity: ${usage.sessionsByAgent.antigravity}, Claude: ${usage.sessionsByAgent.claude}, Codex: ${usage.sessionsByAgent.codex}), ${usage.dormantSkillCount} installed skill(s) had 0 invocations while their frontmatter descriptions still load on every turn.`,
+      recommendation: `Disable rarely used global skills or move project-specific ones into workspace-local .agents/skills or .claude/skills to reclaim ~${usage.dormantAlwaysOnTokens.toLocaleString()} tokens per turn.`,
+      locations: dormant.slice(0, 6).map((entry) => ({
+        filePath: entry.filePath,
+        displayPath: entry.displayPath,
+        fileName: entry.name,
+        source: entry.source,
+        sourceLabel: entry.sourceLabel,
+        line: 1,
+        snippet: `0 invocations across ${usage.sessionsScanned} sessions · ~${entry.alwaysOnTokens} always-on tokens/turn`,
+      })),
+      metrics: {
+        dormantSkills: usage.dormantSkillCount,
+        dormantAlwaysOnTokens: usage.dormantAlwaysOnTokens,
+        sessionsScanned: usage.sessionsScanned,
+      },
+    },
+  ];
+}
+
 /**
- * Runs the complete 6-check diagnostic suite on a pre-scanned set of files.
+ * Runs the complete 7-check diagnostic suite on a pre-scanned set of files.
  */
 export function diagnoseScannedFiles(
   files: ScannedFileInternal[],
-  workspaceDir: string | null = null
+  workspaceDir: string | null = null,
+  usageOverride?: SkillUsageSummary
 ): DiagnosisReport {
   const tokenBudget = computeTokenBudget(files);
+  const usageSummary: SkillUsageSummary = usageOverride ?? {
+    sessionsScanned: 0,
+    sessionsByAgent: { antigravity: 0, claude: 0, codex: 0 },
+    activeSkillCount: 0,
+    dormantSkillCount: 0,
+    dormantAlwaysOnTokens: 0,
+    entries: files
+      .filter((f) => f.kind === "skill")
+      .map((f) => ({
+        id: f.id,
+        name: f.name,
+        source: f.source,
+        sourceLabel: f.sourceLabel,
+        displayPath: f.displayPath,
+        filePath: f.filePath,
+        alwaysOnTokens: f.alwaysOnTokens,
+        invocations: 0,
+        lastUsedAt: null,
+        dormant: false,
+      })),
+  };
 
   const contradictions = detectDirectiveContradictions(files);
   const { collisions, issues: collisionIssues } = detectTriggerCollisions(files);
   const duplicateNames = detectDuplicateSkillNames(files);
   const bloatIssues = detectContextBloat(files, tokenBudget);
+  const dormantIssues = detectDormantSkills(usageSummary);
   const brokenRefs = detectBrokenLocalReferences(files);
   const securityIssues = detectSecurityHygiene(files);
 
@@ -1166,6 +1227,7 @@ export function diagnoseScannedFiles(
     "broken-reference": 3,
     "trigger-collision": 4,
     "context-bloat": 5,
+    "dormant-skill": 6,
   };
 
   const diagnostics: DiagnosticIssue[] = [
@@ -1175,6 +1237,7 @@ export function diagnoseScannedFiles(
     ...brokenRefs,
     ...collisionIssues,
     ...bloatIssues,
+    ...dormantIssues,
   ].sort((a, b) => {
     if (severityOrder[a.severity] !== severityOrder[b.severity]) {
       return severityOrder[a.severity] - severityOrder[b.severity];
@@ -1223,10 +1286,12 @@ export function diagnoseScannedFiles(
       triggerCollisions: collisions.length,
       duplicateNames: duplicateNames.length,
       bloatIssues: bloatIssues.length,
+      dormantSkills: usageSummary.dormantSkillCount,
       brokenReferences: brokenRefs.length,
       securityIssues: securityIssues.length,
     },
     tokenBudget,
+    usageSummary,
     diagnostics,
     collisions,
     files: fileSummaries,
@@ -1245,7 +1310,8 @@ export function runFullDiagnosis(options: ScanOptions = {}): {
     homeDir: options.homeDir,
     workspaceDir: workspaceDir ?? undefined,
   });
-  const report = diagnoseScannedFiles(internalFiles, workspaceDir);
+  const usageSummary = analyzeSkillUsage(internalFiles, options.homeDir);
+  const report = diagnoseScannedFiles(internalFiles, workspaceDir, usageSummary);
   return { report, internalFiles };
 }
 

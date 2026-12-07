@@ -1,6 +1,6 @@
 {
   "name": "skill-doctor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Diagnose conflicting AI agent rules, skill trigger collisions, context token bloat, duplicate names, broken local references, and security hazards across Antigravity, Claude Code, Cursor & Codex.",
   "type": "module",
   "license": "MIT",

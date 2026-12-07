@@ -26,7 +26,7 @@ const APP_ONLY_META: Record<string, unknown> = {
   ui: { visibility: ["app"] },
 };
 
-const TabEnum = z.enum(["diagnostics", "collisions", "budget", "files"]);
+const TabEnum = z.enum(["diagnostics", "collisions", "budget", "usage", "files"]);
 const SeverityFilterEnum = z.enum(["all", "error", "warning", "info"]);
 
 export interface CreateServerOptions {
@@ -59,8 +59,13 @@ function formatReportMarkdown(report: DiagnosisReport, severityFilter?: Severity
     `- **Findings**: ${report.summary.errors} errors · ${report.summary.warnings} warnings · ${report.summary.info} info`
   );
   lines.push(
-    `  - Contradictions: ${report.summary.contradictions} · Trigger Collisions: ${report.summary.triggerCollisions} · Duplicate Names: ${report.summary.duplicateNames} · Broken Refs: ${report.summary.brokenReferences} · Bloat: ${report.summary.bloatIssues} · Security: ${report.summary.securityIssues}`
+    `  - Contradictions: ${report.summary.contradictions} · Trigger Collisions: ${report.summary.triggerCollisions} · Duplicate Names: ${report.summary.duplicateNames} · Broken Refs: ${report.summary.brokenReferences} · Bloat: ${report.summary.bloatIssues} · Unused Skills: ${report.summary.dormantSkills} · Security: ${report.summary.securityIssues}`
   );
+  if (report.usageSummary.sessionsScanned > 0) {
+    lines.push(
+      `- **Skill Usage (${report.usageSummary.sessionsScanned} local sessions scanned)**: ${report.usageSummary.activeSkillCount} active · ${report.usageSummary.dormantSkillCount} unused (~${report.usageSummary.dormantAlwaysOnTokens.toLocaleString()} recoverable tokens/turn)`
+    );
+  }
 
   const filtered =
     severityFilter && severityFilter !== "all"
@@ -149,7 +154,7 @@ export function createSkillDoctorServer(options: CreateServerOptions): {
   const server = new McpServer(
     {
       name: "skill-doctor",
-      version: "1.0.0",
+      version: "1.1.0",
     },
     {
       capabilities: {

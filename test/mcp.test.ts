@@ -132,7 +132,16 @@ describe("Skill Doctor MCP Server, MCP App Protocol & CLI", () => {
       const ver = execFileSync(process.execPath, [serverJs, "--version"], {
         encoding: "utf8",
       }).trim();
-      expect(ver).toBe("1.0.0");
+      expect(ver).toBe("1.1.0");
+
+      const unusedJson = execFileSync(
+        process.execPath,
+        [serverJs, "unused", `--home-dir=${fixture.homeDir}`, "--json"],
+        { encoding: "utf8" }
+      );
+      const parsedUnused = JSON.parse(unusedJson) as { sessionsScanned: number; entries: unknown[] };
+      expect(typeof parsedUnused.sessionsScanned).toBe("number");
+      expect(Array.isArray(parsedUnused.entries)).toBe(true);
 
       const checkJson = execFileSync(
         process.execPath,

@@ -32,8 +32,9 @@ When your agent starts behaving erratically — switching between `pnpm` and `np
 4. **Context Bloat & Always-On Token Budget** — Separates **always-on token tax** (skill trigger descriptions + always-applied rule files loaded on *every single turn*) from **on-demand skill bodies**, flagging bloated frontmatter (>120 words), oversized skills (>3,500 words / >5,000 tokens), and missing/vague descriptions (<25 chars).
 5. **Broken Local Reference Checker** — Scans Markdown links and companion script/reference paths (`scripts/...`, `references/...`, `templates/...`) inside each skill folder and flags referenced files that don't exist on disk.
 6. **Security Hygiene Scanner** — Flags remote pipe-to-shell commands (`curl | bash`), destructive recursive deletions (`rm -rf ~`, `rm -rf /`), hidden zero-width / bidirectional Unicode characters, prompt-injection override strings, and suspicious credential exfiltration patterns.
+7. **Unused / Dormant Skill Tracker (`v1.1`)** — Scans recent local transcripts across Antigravity, Claude Code, and Codex to count real invocations per skill, flags dormant skills (`0 invocations`) still eating always-on trigger tokens every turn, and reports exact recoverable tokens/turn.
 
-All 6 checks roll up into a transparent **Workspace Health Score (0–100)** and **Grade (`A`–`F`)**.
+All 7 checks roll up into a transparent **Workspace Health Score (0–100)** and **Grade (`A`–`F`)**.
 
 ---
 
@@ -97,7 +98,7 @@ Or point directly to a local build:
 ### 3. Standalone CLI
 
 ```bash
-# Run full 6-check health diagnosis (optionally include a workspace repo)
+# Run full 7-check health diagnosis (optionally include a workspace repo)
 node dist/server.js check
 node dist/server.js check /path/to/your/project
 
@@ -106,6 +107,9 @@ node dist/server.js conflicts /path/to/your/project
 
 # Inspect always-on & on-demand system-prompt token budget
 node dist/server.js budget /path/to/your/project
+
+# Find unused/dormant skills wasting always-on tokens across Antigravity, Claude & Codex
+node dist/server.js unused /path/to/your/project
 
 # Machine-readable JSON output for CI pipelines
 node dist/server.js check /path/to/your/project --json

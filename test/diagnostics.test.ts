@@ -348,4 +348,69 @@ describe("6-Check Diagnostic Engine", () => {
     expect(ruleKeys.has("prompt-injection")).toBe(true);
     expect(report.healthScore).toBeLessThanOrEqual(60);
   });
+
+  it("tracks cross-agent skill invocations and flags dormant/unused skills wasting always-on tokens", () => {
+    const { homeDir, workspaceDir } = makeTempFixture();
+
+    const activePath = writeRel(
+      homeDir,
+      ".gemini/config/skills/active-skill/SKILL.md",
+      `---\nname: active-skill\ndescription: Actively used workflow skill for daily React performance debugging and profiling.\n---\n# Active`
+    );
+    writeRel(
+      homeDir,
+      ".claude/skills/claude-used/SKILL.md",
+      `---\nname: claude-used\ndescription: Claude Code skill invoked via Skill tool for Postgres migrations.\n---\n# Claude Used`
+    );
+    writeRel(
+      homeDir,
+      ".gemini/config/skills/dormant-skill/SKILL.md",
+      `---\nname: dormant-skill\ndescription: Rarely needed legacy COBOL generator sitting in global skills and burning trigger tokens on every single turn.\n---\n# Dormant`
+    );
+
+    // Mock Antigravity session reading active-skill/SKILL.md
+    writeRel(
+      homeDir,
+      ".gemini/antigravity/brain/session-001/.system_generated/logs/transcript.jsonl",
+      JSON.stringify({
+        tool: "read_file",
+        args: { Path: activePath },
+      })
+    );
+
+    // Mock Claude Code session invoking claude-used via Skill tool
+    writeRel(
+      homeDir,
+      ".claude/projects/-Users-dev-app/session-002.jsonl",
+      JSON.stringify({
+        type: "tool_use",
+        name: "Skill",
+        input: { skill: "claude-used" },
+      })
+    );
+
+    const { report } = runFullDiagnosis({ homeDir, workspaceDir });
+
+    expect(report.usageSummary.sessionsScanned).toBe(2);
+    expect(report.usageSummary.sessionsByAgent.antigravity).toBe(1);
+    expect(report.usageSummary.sessionsByAgent.claude).toBe(1);
+    expect(report.usageSummary.activeSkillCount).toBe(2);
+    expect(report.usageSummary.dormantSkillCount).toBe(1);
+    expect(report.usageSummary.dormantAlwaysOnTokens).toBeGreaterThan(0);
+
+    const dormantEntry = report.usageSummary.entries.find((e) => e.name === "dormant-skill");
+    const activeEntry = report.usageSummary.entries.find((e) => e.name === "active-skill");
+    const claudeEntry = report.usageSummary.entries.find((e) => e.name === "claude-used");
+
+    expect(dormantEntry?.dormant).toBe(true);
+    expect(dormantEntry?.invocations).toBe(0);
+    expect(activeEntry?.dormant).toBe(false);
+    expect(activeEntry?.invocations).toBe(1);
+    expect(claudeEntry?.dormant).toBe(false);
+    expect(claudeEntry?.invocations).toBe(1);
+
+    const dormantDiag = report.diagnostics.find((d) => d.category === "dormant-skill");
+    expect(dormantDiag).toBeDefined();
+    expect(dormantDiag?.locations[0].fileName).toBe("dormant-skill");
+  });
 });
