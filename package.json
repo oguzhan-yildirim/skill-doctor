@@ -1,16 +1,16 @@
 {
-  "name": "skill-doctor",
+  "name": "@oguzhan-yildirim/skill-doctor",
   "version": "1.1.0",
   "description": "Diagnose conflicting AI agent rules, skill trigger collisions, context token bloat, duplicate names, broken local references, and security hazards across Antigravity, Claude Code, Cursor & Codex.",
   "type": "module",
   "license": "MIT",
   "author": {
-    "name": "O\u011fuzhan Y\u0131ld\u0131r\u0131m",
+    "name": "Oğuzhan Yıldırım",
     "url": "https://github.com/oguzhan-yildirim"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/oguzhan-yildirim/skill-doctor.git"
+    "url": "git+https://github.com/oguzhan-yildirim/skill-doctor.git"
   },
   "homepage": "https://github.com/oguzhan-yildirim/skill-doctor#readme",
   "bugs": {
@@ -34,7 +34,7 @@
     "ai-agents"
   ],
   "bin": {
-    "skill-doctor": "./dist/server.js"
+    "skill-doctor": "dist/server.js"
   },
   "files": [
     "dist",
@@ -82,5 +82,9 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/oguzhan-yildirim"
   }
 }
