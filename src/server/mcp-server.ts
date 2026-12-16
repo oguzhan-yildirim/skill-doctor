@@ -1,12 +1,26 @@
 import fs from "node:fs";
 import path from "node:path";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { getUiCapability } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import type { DashboardTab, DiagnosisReport, Severity } from "../shared/types.js";
 import { inspectDiscoveredFile, runFullDiagnosis } from "./diagnostics.js";
 
+export const VERSION = "1.1.1";
 export const APP_URI = "ui://skill-doctor/app.html";
 export const APP_MIME_TYPE = "text/html;profile=mcp-app";
+
+/** Known MCP App UI hosts whose client name may predate explicit extension capability advertisement. */
+const UI_CLIENTS = /\b(?:antigravity|skill-doctor)\b/i;
+
+export const PUBLIC_TOOLS = [
+  "open_skill_doctor",
+  "diagnose_skills",
+  "check_rule_conflicts",
+  "inspect_skill_health",
+] as const;
+
+export const APP_TOOLS = ["app_diagnose", "app_inspect_file"] as const;
 
 const PANE_META: Record<string, unknown> = {
   ui: { resourceUri: APP_URI },
@@ -26,8 +40,22 @@ const APP_ONLY_META: Record<string, unknown> = {
   ui: { visibility: ["app"] },
 };
 
+const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
+
 const TabEnum = z.enum(["diagnostics", "collisions", "budget", "usage", "files"]);
 const SeverityFilterEnum = z.enum(["all", "error", "warning", "info"]);
+
+const workspaceDirArg = z
+  .string()
+  .optional()
+  .describe(
+    "Optional absolute filesystem path to a project workspace directory (e.g. '/Users/dev/my-app') to also scan repo-local rules and skills (AGENTS.md, CLAUDE.md, .cursorrules, .cursor/rules/*.mdc, .github/copilot-instructions.md, .agents/skills). Omit to scan global user-level agent directories only."
+  );
 
 export interface CreateServerOptions {
   dataDir?: string;
@@ -154,7 +182,7 @@ export function createSkillDoctorServer(options: CreateServerOptions): {
   const server = new McpServer(
     {
       name: "skill-doctor",
-      version: "1.1.0",
+      version: VERSION,
     },
     {
       capabilities: {
@@ -163,6 +191,29 @@ export function createSkillDoctorServer(options: CreateServerOptions): {
       },
     }
   );
+
+  const appTools: RegisteredTool[] = [];
+
+  // App-only UI bridge tools are default-deny: enabled only when the client advertises
+  // MCP Apps UI support (io.modelcontextprotocol/ui), matches a known MCP App host
+  // (Antigravity / skill-doctor), or sets SKILL_DOCTOR_FORCE_APP_TOOLS=1.
+  // Headless and terminal MCP clients (Claude Code, Codex, Cursor, Windsurf, Cline, Glama, etc.)
+  // receive only the 4 public Skill Doctor tools — preventing internal UI bridge exposure and
+  // cutting per-turn tool schema token overhead.
+  server.server.oninitialized = () => {
+    if (process.env.SKILL_DOCTOR_FORCE_APP_TOOLS === "1") return;
+    const caps = server.server.getClientCapabilities();
+    if (getUiCapability(caps)) return;
+    const name = server.server.getClientVersion()?.name ?? "";
+    if (UI_CLIENTS.test(name)) return;
+    for (const t of appTools) t.disable();
+  };
+
+  const appTool = ((...args: unknown[]) => {
+    const t = (server.registerTool as (...a: unknown[]) => RegisteredTool)(...args);
+    appTools.push(t);
+    return t;
+  }) as typeof server.registerTool;
 
   // Register interactive MCP App UI resource
   server.registerResource(
@@ -199,16 +250,16 @@ export function createSkillDoctorServer(options: CreateServerOptions): {
   server.registerTool(
     "open_skill_doctor",
     {
-      title: "Skill Doctor",
+      title: "Open Skill Doctor Dashboard",
       description:
-        "Open the interactive Skill Doctor diagnostic dashboard to audit installed skills and rules across Antigravity, Claude Code, Cursor, Codex, and an optional project workspace.",
+        "Open the interactive Skill Doctor visual dashboard UI (side pane or full-page view) showing the 0–100 Health Grade, grouped diagnostics, trigger collision matrix, token budget breakdown, dormant skill usage, and searchable file inventory. Use when the user asks to open, launch, or visually explore the dashboard; use diagnose_skills instead for headless or severity-filtered text reports, check_rule_conflicts for conflicts only, or inspect_skill_health for a single file.",
       inputSchema: {
-        workspaceDir: z
-          .string()
-          .optional()
-          .describe("Optional absolute path to a project workspace directory to include workspace rules (AGENTS.md, CLAUDE.md, .cursorrules, .cursor/rules/*.mdc, copilot-instructions.md, .agents/skills)"),
-        tab: TabEnum.optional().describe("Optional initial dashboard tab (default: diagnostics)"),
+        workspaceDir: workspaceDirArg,
+        tab: TabEnum.optional().describe(
+          "Initial dashboard tab to focus when opening the UI: 'diagnostics' (all issues), 'collisions' (trigger overlaps), 'budget' (token footprint), 'usage' (dormant/unused skills), or 'files' (file inventory). Defaults to 'diagnostics'."
+        ),
       },
+      annotations: { ...READ_ONLY_ANNOTATIONS },
       _meta: PANE_META,
     },
     async (args) => {
@@ -231,18 +282,16 @@ export function createSkillDoctorServer(options: CreateServerOptions): {
   server.registerTool(
     "diagnose_skills",
     {
-      title: "Diagnose Skills & Rules",
+      title: "Run Full Skill & Rule Health Diagnosis",
       description:
-        "Scan all installed AI agent skills and rule files across Antigravity, Claude Code, Cursor, Codex, and an optional workspace; compute a 0–100 Health Score and detect contradictions, trigger collisions, duplicate names, context bloat, broken local references, and security hazards.",
+        "Run the complete 7-check read-only health audit across installed AI agent skills and rule files (Antigravity, Claude Code, Cursor, Codex, and an optional workspace), returning a 0–100 Health Score, A–F grade, always-on token budget, dormant skill usage, and severity-filtered diagnostics (directive contradictions, trigger collisions, duplicate names, context bloat, broken local refs, unused skills, security hazards). Use this for comprehensive headless or severity-filtered audits; use open_skill_doctor to launch the interactive dashboard UI, check_rule_conflicts for conflict-only checks, or inspect_skill_health for a single file.",
       inputSchema: {
-        workspaceDir: z
-          .string()
-          .optional()
-          .describe("Optional project workspace path to include repo-local rules and skills"),
+        workspaceDir: workspaceDirArg,
         severityFilter: SeverityFilterEnum.optional().describe(
-          "Optional filter for markdown output (all, error, warning, info)"
+          "Severity filter applied to the Markdown diagnostic list: 'all' (every finding), 'error' (critical issues only), 'warning' (warnings only), or 'info' (informational notes only). Defaults to 'all'; structuredContent always contains the full report."
         ),
       },
+      annotations: { ...READ_ONLY_ANNOTATIONS },
       _meta: INLINE_META,
     },
     async (args) => {
@@ -269,15 +318,13 @@ export function createSkillDoctorServer(options: CreateServerOptions): {
   server.registerTool(
     "check_rule_conflicts",
     {
-      title: "Check Rule Conflicts & Trigger Collisions",
+      title: "Check Rule Contradictions & Trigger Collisions",
       description:
-        "Check installed skills and workspace/global rule files specifically for directive contradictions (package manager, indentation, testing, mocking, git commits, TypeScript any), duplicate skill names, and overlapping skill trigger keywords.",
+        "Run a focused read-only conflict audit that returns only directive contradictions (package manager, indentation, testing framework, mocking policy, git commits, TypeScript any), duplicate skill names, and overlapping skill trigger keywords with exact file paths, line numbers, and Jaccard overlap scores. Use when debugging conflicting instructions or competing skill triggers; use diagnose_skills instead for full token-budget, dormant-skill, broken-reference, and security audits, or inspect_skill_health for one specific file.",
       inputSchema: {
-        workspaceDir: z
-          .string()
-          .optional()
-          .describe("Optional project workspace directory path"),
+        workspaceDir: workspaceDirArg,
       },
+      annotations: { ...READ_ONLY_ANNOTATIONS },
     },
     async (args) => {
       const { report } = runFullDiagnosis({
@@ -304,18 +351,19 @@ export function createSkillDoctorServer(options: CreateServerOptions): {
   server.registerTool(
     "inspect_skill_health",
     {
-      title: "Inspect Skill or Rule Health",
+      title: "Inspect Single Skill or Rule File",
       description:
-        "Inspect a single discovered skill or rule file by name or file path: reports token footprint (always-on vs body), extracted trigger keywords, companion files, broken local reference checks, collisions, and targeted diagnostics.",
+        "Deep-inspect one discovered skill or rule file by skill name or file path, reporting its always-on vs on-demand body token footprint, extracted trigger keywords, companion files, local reference verification, competing trigger collisions, and file-specific diagnostics. Use after diagnose_skills or check_rule_conflicts to examine a flagged file before editing; use diagnose_skills instead to scan all installed skills and rules.",
       inputSchema: {
         target: z
           .string()
-          .describe("Skill name (e.g. 'find-my-skill') or discovered file path"),
-        workspaceDir: z
-          .string()
-          .optional()
-          .describe("Optional project workspace directory path"),
+          .min(1)
+          .describe(
+            "Required non-empty skill name (e.g. 'find-my-skill') or discovered file path (absolute path or display path returned by diagnose_skills) identifying the single file to inspect."
+          ),
+        workspaceDir: workspaceDirArg,
       },
+      annotations: { ...READ_ONLY_ANNOTATIONS },
     },
     async (args) => {
       const inspected = inspectDiscoveredFile({
@@ -366,14 +414,16 @@ export function createSkillDoctorServer(options: CreateServerOptions): {
   // APP-ONLY TOOLS (invoked strictly by the interactive MCP App UI iframe)
   // =========================================================================
 
-  server.registerTool(
+  appTool(
     "app_diagnose",
     {
-      title: "UI Run Diagnosis",
-      description: "App-only full skill & rule diagnosis refresh",
+      title: "Refresh Skill Doctor Dashboard",
+      description:
+        "Skill Doctor UI bridge only (never call from autonomous agents): re-run the full read-only skill and rule diagnosis to refresh the interactive dashboard state. Autonomous agents should call diagnose_skills instead.",
       inputSchema: {
-        workspaceDir: z.string().optional(),
+        workspaceDir: workspaceDirArg,
       },
+      annotations: { ...READ_ONLY_ANNOTATIONS },
       _meta: APP_ONLY_META,
     },
     async (args) => {
@@ -393,15 +443,22 @@ export function createSkillDoctorServer(options: CreateServerOptions): {
     }
   );
 
-  server.registerTool(
+  appTool(
     "app_inspect_file",
     {
-      title: "UI Inspect File",
-      description: "App-only deep file inspection for discovered skills and rules",
+      title: "Inspect File in Dashboard Drawer",
+      description:
+        "Skill Doctor UI bridge only (never call from autonomous agents): load deep file inspection details (tokens, trigger keywords, companion files, local references, diagnostics) for the interactive dashboard inspector drawer. Autonomous agents should call inspect_skill_health instead.",
       inputSchema: {
-        filePath: z.string(),
-        workspaceDir: z.string().optional(),
+        filePath: z
+          .string()
+          .min(1)
+          .describe(
+            "Required non-empty discovered skill or rule file path (or skill name) selected in the dashboard UI to inspect."
+          ),
+        workspaceDir: workspaceDirArg,
       },
+      annotations: { ...READ_ONLY_ANNOTATIONS },
       _meta: APP_ONLY_META,
     },
     async (args) => {

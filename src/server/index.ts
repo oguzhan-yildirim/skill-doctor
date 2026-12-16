@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { AgentSource, DiagnosisReport } from "../shared/types.js";
 import { runFullDiagnosis } from "./diagnostics.js";
-import { createSkillDoctorServer } from "./mcp-server.js";
+import { createSkillDoctorServer, VERSION } from "./mcp-server.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,7 +51,7 @@ function parseCliFlags(argv: string[]): {
 function printHelp(): void {
   console.log(
     `
-skill-doctor v1.1.0 — Diagnose AI agent skills, rule conflicts, unused skills & token budgets
+skill-doctor v${VERSION} — Diagnose AI agent skills, rule conflicts, unused skills & token budgets
 
 Usage:
   skill-doctor                              Start MCP stdio server (for Antigravity, Claude Code, Cursor, Codex)
@@ -307,7 +307,7 @@ async function main(): Promise<void> {
     return;
   }
   if (flags.version) {
-    console.log("1.1.0");
+    console.log(VERSION);
     return;
   }
 

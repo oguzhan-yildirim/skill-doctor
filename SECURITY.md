@@ -6,7 +6,7 @@ Security fixes are applied to the latest released minor version of **Skill Docto
 
 | Version | Supported |
 | :--- | :---: |
-| `1.1.0` (latest) | ✅ |
+| `1.1.1` (latest) | ✅ |
 
 ## Security Posture
 

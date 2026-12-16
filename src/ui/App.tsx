@@ -130,7 +130,7 @@ export const AppView: React.FC = () => {
   }, []);
 
   const { app, isConnected, error: connectError } = useApp({
-    appInfo: { name: "Skill Doctor", version: "1.1.0" },
+    appInfo: { name: "Skill Doctor", version: "1.1.1" },
     capabilities: {},
     onAppCreated: (createdApp) => {
       createdApp.ontoolinput = (params) => {
